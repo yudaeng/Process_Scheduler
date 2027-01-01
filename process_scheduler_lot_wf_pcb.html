@@ -1,0 +1,2297 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Process Scheduler</title>
+  <!-- Tailwind CSS CDN -->
+  <script src="https://cdn.tailwindcss.com"></script>
+  <!-- SheetJS CDN for Excel export -->
+  <script src="https://cdn.sheetjs.com/xlsx-0.20.3/package/dist/xlsx.full.min.js"></script>
+  <!-- Clean Sans-serif Font -->
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link
+    href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Noto+Sans+KR:wght@400;500;600;700&display=swap"
+    rel="stylesheet"
+  />
+  <style>
+    :root {
+      --bg-canvas: #f8fafc;
+      --surface: #ffffff;
+      --border: #e2e8f0;
+      --text-main: #0f172a;
+      --text-muted: #64748b;
+    }
+
+    body {
+      font-family: 'Inter', 'Noto Sans KR', -apple-system, BlinkMacSystemFont, sans-serif;
+      background-color: var(--bg-canvas);
+      color: var(--text-main);
+      min-height: 100vh;
+      -webkit-font-smoothing: antialiased;
+    }
+
+    /* 컴팩트 카드 패널 */
+    .panel-card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      box-shadow: 0 1px 2px rgba(15, 23, 42, 0.03);
+    }
+
+    /* 공정 상태 배지 (대기 / 완료) */
+    .status-pending {
+      background-color: #f8fafc;
+      color: #64748b;
+      border: 1px solid #e2e8f0;
+    }
+    .status-done {
+      background-color: #d1fae5;
+      color: #047857;
+      border: 1px solid #6ee7b7;
+      font-weight: 600;
+    }
+
+    /* 미니 달력 셀 */
+    .cal-day {
+      border-radius: 6px;
+      border: 1px solid transparent;
+      transition: background-color 0.12s ease, border-color 0.12s ease, color 0.12s ease;
+    }
+    .cal-day:hover {
+      background-color: #f1f5f9;
+    }
+    .cal-day.today {
+      border-color: #cbd5e1;
+      background-color: #f8fafc;
+      font-weight: 600;
+    }
+    .cal-day.selected {
+      background-color: #0f172a;
+      color: #ffffff !important;
+      border-color: #0f172a;
+      font-weight: 600;
+    }
+
+    /* 테이블 가로 스크롤 및 전체 가운데 정렬 */
+    .table-wrap {
+      overflow-x: auto;
+      -webkit-overflow-scrolling: touch;
+    }
+    .sched-table {
+      width: 100%;
+      border-collapse: separate;
+      border-spacing: 0;
+      white-space: nowrap;
+    }
+    /* 선택된 차수 행 강조 */
+    .sched-table tbody tr.lot-row-selected {
+      background-color: #eef2ff !important;
+    }
+    body.dark-mode .sched-table tbody tr.lot-row-selected {
+      background-color: rgba(56, 189, 248, 0.16) !important;
+    }
+    .sched-table th,
+    .sched-table td {
+      border-bottom: 1px solid var(--border);
+      text-align: center;
+    }
+    .sched-table thead th {
+      background-color: #f8fafc;
+    }
+
+    /* 상태 필터 탭 */
+    .lot-filter-btn {
+      color: #64748b;
+      border: 1px solid transparent;
+      transition: all 0.12s ease;
+    }
+    .lot-filter-btn:hover {
+      background-color: #f1f5f9;
+      color: #0f172a;
+    }
+    .lot-filter-btn.active {
+      background-color: #0f172a;
+      color: #ffffff;
+      font-weight: 600;
+    }
+
+    /* 토스트 애니메이션 */
+    @keyframes fadeUp {
+      0% { opacity: 0; transform: translate(-50%, 8px); }
+      100% { opacity: 1; transform: translate(-50%, 0); }
+    }
+    .toast-show {
+      animation: fadeUp 0.18s ease-out forwards;
+    }
+
+    /* 다크 모드 스타일 */
+    body.dark-mode {
+      --bg-canvas: #0f172a;
+      --surface: #1e293b;
+      --border: #334155;
+      --text-main: #f1f5f9;
+      --text-muted: #94a3b8;
+      background-color: #0f172a;
+      color: #f1f5f9;
+    }
+    body.dark-mode .panel-card {
+      background-color: #1e293b;
+      border-color: #334155;
+    }
+    body.dark-mode .sched-table thead th {
+      background-color: #0f172a;
+      color: #cbd5e1;
+    }
+    body.dark-mode .sched-table tbody tr:hover {
+      background-color: rgba(51, 65, 85, 0.45);
+    }
+    body.dark-mode input,
+    body.dark-mode select {
+      background-color: #0f172a !important;
+      border-color: #334155 !important;
+      color: #f1f5f9 !important;
+    }
+    body.dark-mode .cal-day {
+      color: #e2e8f0;
+    }
+    body.dark-mode .cal-day.sun {
+      color: #fb7185;
+    }
+    body.dark-mode .cal-day.sat {
+      color: #60a5fa;
+    }
+    body.dark-mode .cal-day:hover {
+      background-color: #334155;
+    }
+    body.dark-mode .cal-day.today {
+      background-color: #0f172a;
+      border-color: #64748b;
+    }
+    body.dark-mode .cal-day.selected {
+      background-color: #38bdf8 !important;
+      color: #0f172a !important;
+      border-color: #38bdf8;
+    }
+    body.dark-mode .status-pending {
+      background-color: #0f172a;
+      color: #94a3b8;
+      border-color: #334155;
+    }
+    body.dark-mode .lot-filter-wrap {
+      background-color: #0f172a !important;
+      border-color: #334155 !important;
+    }
+    body.dark-mode .lot-filter-btn {
+      color: #94a3b8;
+    }
+    body.dark-mode .lot-filter-btn:hover {
+      background-color: #334155;
+      color: #f1f5f9;
+    }
+    body.dark-mode .lot-filter-btn.active {
+      background-color: #38bdf8;
+      color: #0f172a;
+    }
+    /* 다크 모드에서도 밝은 컬러 도형/칩 내부 글자색 선명하게 유지 */
+    body.dark-mode .chip-keep-slate {
+      color: #334155 !important;
+    }
+    body.dark-mode .chip-keep-indigo {
+      color: #4338ca !important;
+    }
+    body.dark-mode .chip-keep-sky {
+      color: #0369a1 !important;
+    }
+    body.dark-mode .chip-keep-rose {
+      color: #be123c !important;
+    }
+    body.dark-mode .chip-keep-amber {
+      color: #b45309 !important;
+    }
+    body.dark-mode .chip-keep-emerald {
+      color: #047857 !important;
+    }
+
+    /* 인쇄 / PDF 저장 전용 깔끔한 A4 가로 레이아웃 */
+    @media print {
+      @page {
+        size: A4 landscape;
+        margin: 8mm;
+      }
+      body,
+      body.dark-mode {
+        background: #ffffff !important;
+        color: #0f172a !important;
+        padding: 0 !important;
+      }
+      .no-print {
+        display: none !important;
+      }
+      .print-full {
+        display: block !important;
+      }
+      .panel-card {
+        border: 1px solid #cbd5e1 !important;
+        box-shadow: none !important;
+        background: #ffffff !important;
+      }
+      .table-wrap {
+        overflow: visible !important;
+      }
+      .sched-table th,
+      .sched-table td {
+        border: 1px solid #cbd5e1 !important;
+        padding: 3px 4px !important;
+        font-size: 9px !important;
+        color: #0f172a !important;
+      }
+    }
+  </style>
+</head>
+<body class="px-2.5 sm:px-4 py-3">
+  <main class="max-w-[1440px] mx-auto space-y-2">
+
+    <!-- 상단 헤더 -->
+    <header class="flex flex-wrap items-center justify-between gap-2">
+      <h1 class="text-base sm:text-lg font-bold tracking-tight">Process Scheduler</h1>
+
+      <div class="no-print flex flex-wrap items-center gap-1">
+        <button
+          id="open-process-btn"
+          type="button"
+          class="chip-keep-indigo px-2 py-1 rounded-md text-[11px] font-medium bg-indigo-50 border border-indigo-200 text-indigo-700 hover:bg-indigo-100 cursor-pointer transition-colors"
+        >
+          ⚙ 공정 관리
+        </button>
+        <button
+          id="dark-mode-btn"
+          type="button"
+          class="chip-keep-slate px-2 py-1 rounded-md text-[11px] font-medium bg-white border border-slate-200 text-slate-700 hover:bg-slate-50 cursor-pointer transition-colors"
+        >
+          🌙 다크
+        </button>
+        <button
+          id="print-btn"
+          type="button"
+          class="chip-keep-slate px-2 py-1 rounded-md text-[11px] font-medium bg-white border border-slate-200 text-slate-700 hover:bg-slate-50 cursor-pointer transition-colors"
+        >
+          🖨 인쇄
+        </button>
+        <button
+          id="export-excel-btn"
+          type="button"
+          class="chip-keep-sky px-2 py-1 rounded-md text-[11px] font-medium bg-sky-50 border border-sky-200 text-sky-700 hover:bg-sky-100 cursor-pointer transition-colors"
+        >
+          📊 엑셀
+        </button>
+        <button
+          id="backup-btn"
+          type="button"
+          class="chip-keep-slate px-2 py-1 rounded-md text-[11px] font-medium bg-white border border-slate-200 text-slate-700 hover:bg-slate-50 cursor-pointer transition-colors"
+        >
+          💾 백업
+        </button>
+        <button
+          id="restore-btn"
+          type="button"
+          class="chip-keep-slate px-2 py-1 rounded-md text-[11px] font-medium bg-white border border-slate-200 text-slate-700 hover:bg-slate-50 cursor-pointer transition-colors"
+        >
+          📂 불러오기
+        </button>
+        <input id="restore-file-input" type="file" accept=".json,application/json" class="hidden" />
+      </div>
+    </header>
+
+    <!-- 컴팩트 요약 카드 + 공정별 대기(병목) 현황 바 -->
+    <section class="no-print space-y-1.5">
+      <div class="grid grid-cols-3 gap-1.5">
+        <div class="panel-card px-2.5 py-1.5 flex items-center justify-between">
+          <span class="text-[10px] text-slate-500 font-medium">전체 차수</span>
+          <span id="stat-total" class="text-xs sm:text-sm font-bold">0</span>
+        </div>
+        <div class="panel-card px-2.5 py-1.5 flex items-center justify-between">
+          <span class="text-[10px] text-slate-500 font-medium">대기 공정</span>
+          <span id="stat-pending" class="text-xs sm:text-sm font-bold text-slate-600">0</span>
+        </div>
+        <div class="panel-card px-2.5 py-1.5 flex items-center justify-between">
+          <span class="text-[10px] text-emerald-600 font-medium">완료 Lot</span>
+          <span id="stat-done" class="text-xs sm:text-sm font-bold text-emerald-600">0</span>
+        </div>
+      </div>
+
+      <div class="panel-card px-2.5 py-1.5 flex flex-wrap items-center gap-1.5">
+        <span class="text-[10px] font-semibold text-slate-500 mr-0.5">공정별 대기 현황:</span>
+        <div id="bottleneck-bar" class="flex flex-wrap items-center gap-1"></div>
+      </div>
+    </section>
+
+    <!-- 메인 2단 레이아웃: 왼쪽 미니 달력 + 오른쪽 입력 및 공정 스케줄 표 -->
+    <div class="print-full grid grid-cols-1 lg:grid-cols-[215px_1fr] gap-2 items-start">
+
+      <!-- 왼쪽: 미니 달력 (2026~2045 공휴일 & 투입일 · A/I · A/O 연동) -->
+      <aside class="no-print panel-card p-2 space-y-1.5">
+        <div class="flex items-center justify-between gap-1">
+          <div class="flex items-center gap-0.5 min-w-0">
+            <select
+              id="cal-year-select"
+              aria-label="연도 선택"
+              class="px-1 py-0.5 text-[10px] font-semibold bg-white border border-slate-200 rounded cursor-pointer"
+            ></select>
+            <select
+              id="cal-month-select"
+              aria-label="월 선택"
+              class="px-1 py-0.5 text-[10px] font-semibold bg-white border border-slate-200 rounded cursor-pointer"
+            ></select>
+          </div>
+          <div class="flex items-center gap-0.5 flex-shrink-0">
+            <button
+              id="cal-today-btn"
+              type="button"
+              class="chip-keep-slate px-1.5 py-0.5 text-[9px] font-medium rounded border border-slate-200 bg-white text-slate-700 hover:bg-slate-50 cursor-pointer"
+            >
+              오늘
+            </button>
+            <button
+              id="cal-prev-btn"
+              type="button"
+              class="chip-keep-slate w-5 h-5 text-[9px] rounded border border-slate-200 bg-white text-slate-700 hover:bg-slate-50 cursor-pointer"
+              aria-label="이전 달"
+            >
+              ◀
+            </button>
+            <button
+              id="cal-next-btn"
+              type="button"
+              class="chip-keep-slate w-5 h-5 text-[9px] rounded border border-slate-200 bg-white text-slate-700 hover:bg-slate-50 cursor-pointer"
+              aria-label="다음 달"
+            >
+              ▶
+            </button>
+          </div>
+        </div>
+
+        <!-- 요일 헤더 -->
+        <div class="grid grid-cols-7 gap-0.5 text-center text-[9px] font-semibold">
+          <div class="text-rose-500">일</div>
+          <div class="text-slate-400">월</div>
+          <div class="text-slate-400">화</div>
+          <div class="text-slate-400">수</div>
+          <div class="text-slate-400">목</div>
+          <div class="text-slate-400">금</div>
+          <div class="text-blue-500">토</div>
+        </div>
+
+        <!-- 날짜 그리드 -->
+        <div id="cal-grid" class="grid grid-cols-7 gap-0.5"></div>
+
+        <!-- 선택 날짜 필터 상태 및 범례 -->
+        <div class="pt-1.5 border-t border-slate-100 space-y-1">
+          <div class="flex items-center justify-between gap-1">
+            <span id="cal-filter-label" class="text-[10px] font-medium text-slate-500 truncate">
+              전체 일정 보기
+            </span>
+            <button
+              id="cal-clear-btn"
+              type="button"
+              class="chip-keep-slate px-1.5 py-0.5 rounded text-[9px] font-semibold bg-slate-100 text-slate-700 hover:bg-slate-200 cursor-pointer flex-shrink-0"
+            >
+              전체
+            </button>
+          </div>
+          <div
+            id="cal-holiday-badge"
+            class="hidden chip-keep-rose text-[9px] font-semibold text-rose-700 bg-rose-50 border border-rose-200 rounded px-1.5 py-0.5 truncate"
+          ></div>
+          <div class="flex flex-wrap items-center gap-2 text-[9px] text-slate-400">
+            <span class="inline-flex items-center gap-1">
+              <span class="w-1.5 h-1.5 rounded-full bg-indigo-500"></span>투입일
+            </span>
+            <span class="inline-flex items-center gap-1">
+              <span class="w-1.5 h-1.5 rounded-full bg-amber-500"></span>이벤트·이슈
+            </span>
+            <span class="inline-flex items-center gap-1">
+              <span class="w-1.5 h-1.5 rounded-full bg-rose-500"></span>공휴일
+            </span>
+          </div>
+        </div>
+
+        <!-- 달력 이벤트 · 이슈 등록 및 목록 -->
+        <div class="pt-1.5 border-t border-slate-100 space-y-1.5">
+          <div class="flex items-center justify-between gap-1">
+            <span class="text-[10px] font-semibold">이벤트 · 이슈</span>
+            <span id="cal-event-date-chip" class="text-[9px] font-medium text-slate-400"></span>
+          </div>
+          <form id="cal-event-form" class="space-y-1">
+            <input
+              id="cal-event-input"
+              type="text"
+              placeholder="이벤트/이슈 입력"
+              maxlength="40"
+              class="w-full px-1.5 py-1 rounded border border-slate-200 bg-white text-[10px] focus:outline-none focus:border-slate-400"
+            />
+            <div class="flex items-center gap-1">
+              <select
+                id="cal-event-type"
+                aria-label="이벤트 또는 이슈 구분"
+                class="flex-1 px-1 py-0.5 rounded border border-slate-200 bg-white text-[10px] font-medium cursor-pointer"
+              >
+                <option value="event">이벤트</option>
+                <option value="issue">이슈</option>
+              </select>
+              <button
+                type="submit"
+                class="px-2 py-0.5 rounded bg-slate-900 hover:bg-slate-800 text-white text-[10px] font-medium cursor-pointer whitespace-nowrap"
+              >
+                등록
+              </button>
+            </div>
+          </form>
+          <ul id="cal-event-list" class="space-y-1 max-h-28 overflow-y-auto pr-0.5"></ul>
+        </div>
+      </aside>
+
+      <!-- 오른쪽: 신규 투입 입력폼 + 검색/필터 바 + 공정 스케줄 표 -->
+      <div id="right-panel" class="space-y-2 min-w-0 flex flex-col">
+
+        <!-- 신규 투입 등록 폼 (투입 날짜 제거 & 컴팩트 그리드) -->
+        <section class="no-print panel-card p-2">
+          <form id="lot-form" class="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 xl:grid-cols-8 gap-1.5 items-end">
+            <div>
+              <label for="in-product" class="block text-[10px] font-medium text-slate-500 mb-0.5">제품명</label>
+              <input
+                id="in-product"
+                type="text"
+                placeholder="입력"
+                class="w-full px-1.5 py-1 rounded border border-slate-200 bg-white text-[11px] focus:outline-none focus:border-slate-400"
+              />
+            </div>
+            <div>
+              <label for="in-round" class="block text-[10px] font-medium text-slate-500 mb-0.5">투입 차수</label>
+              <input
+                id="in-round"
+                type="text"
+                placeholder="입력"
+                required
+                class="w-full px-1.5 py-1 rounded border border-slate-200 bg-white text-[11px] focus:outline-none focus:border-slate-400"
+              />
+            </div>
+            <div>
+              <label for="in-wf" class="block text-[10px] font-medium text-slate-500 mb-0.5">WF ID</label>
+              <input
+                id="in-wf"
+                type="text"
+                placeholder="입력"
+                class="w-full px-1.5 py-1 rounded border border-slate-200 bg-white text-[11px] focus:outline-none focus:border-slate-400"
+              />
+            </div>
+            <div>
+              <label for="in-pcb" class="block text-[10px] font-medium text-slate-500 mb-0.5">PCB ID</label>
+              <input
+                id="in-pcb"
+                type="text"
+                placeholder="입력"
+                class="w-full px-1.5 py-1 rounded border border-slate-200 bg-white text-[11px] focus:outline-none focus:border-slate-400"
+              />
+            </div>
+            <div>
+              <label for="in-assy-in" class="block text-[10px] font-medium text-slate-500 mb-0.5">A/I</label>
+              <input
+                id="in-assy-in"
+                type="date"
+                class="w-full px-1.5 py-1 rounded border border-slate-200 bg-white text-[11px] focus:outline-none focus:border-slate-400"
+              />
+            </div>
+            <div>
+              <label for="in-assy-out" class="block text-[10px] font-medium text-slate-500 mb-0.5">A/O</label>
+              <input
+                id="in-assy-out"
+                type="date"
+                class="w-full px-1.5 py-1 rounded border border-slate-200 bg-white text-[11px] focus:outline-none focus:border-slate-400"
+              />
+            </div>
+            <div>
+              <label for="in-note" class="block text-[10px] font-medium text-slate-500 mb-0.5">비고</label>
+              <input
+                id="in-note"
+                type="text"
+                placeholder="입력"
+                class="w-full px-1.5 py-1 rounded border border-slate-200 bg-white text-[11px] focus:outline-none focus:border-slate-400"
+              />
+            </div>
+            <button
+              type="submit"
+              class="px-2 py-1 rounded bg-slate-900 hover:bg-slate-800 text-white text-[11px] font-medium cursor-pointer transition-colors whitespace-nowrap h-[26px]"
+            >
+              + 추가
+            </button>
+          </form>
+        </section>
+
+        <!-- 검색 · 상태 필터 · 정렬 · 상태 안내 바 -->
+        <div class="no-print flex flex-wrap items-center justify-between gap-1.5 px-0.5">
+          <div class="flex flex-wrap items-center gap-1">
+            <input
+              id="search-input"
+              type="text"
+              placeholder="검색 (제품명 / 차수 / WF·PCB / 랏 ID / 특이사항 / 비고)"
+              class="w-60 sm:w-72 px-2 py-0.5 rounded border border-slate-200 bg-white text-[11px] focus:outline-none focus:border-slate-400"
+            />
+            <div class="lot-filter-wrap inline-flex items-center gap-0.5 p-0.5 rounded border border-slate-200 bg-white">
+              <button type="button" data-lot-filter="all" class="lot-filter-btn active px-2 py-0.5 rounded text-[10px] cursor-pointer">전체</button>
+              <button type="button" data-lot-filter="ing" class="lot-filter-btn px-2 py-0.5 rounded text-[10px] cursor-pointer">진행중</button>
+              <button type="button" data-lot-filter="done" class="lot-filter-btn px-2 py-0.5 rounded text-[10px] cursor-pointer">완료</button>
+            </div>
+            <select
+              id="date-sort-select"
+              aria-label="날짜 정렬"
+              class="px-1.5 py-0.5 rounded border border-slate-200 bg-white text-[11px] font-medium cursor-pointer"
+            >
+              <option value="desc">최신순</option>
+              <option value="asc">과거순</option>
+            </select>
+          </div>
+          <div class="flex flex-wrap items-center gap-1 text-[9px]">
+            <span class="text-slate-400">차수 클릭: 수정 · 상세: 랏/특이사항 · 공정 클릭: 토글 (Shift+클릭: 일괄 완료)</span>
+            <span class="px-1.5 py-0.5 rounded status-pending">대기</span>
+            <span class="px-1.5 py-0.5 rounded status-done">완료</span>
+          </div>
+        </div>
+
+        <!-- 공정 스케줄 메인 테이블 (달력 세로 높이에 맞춤 + 내부 스크롤) -->
+        <section id="sched-table-card" class="panel-card overflow-hidden flex flex-col flex-1 min-h-0">
+          <div id="table-scroll-wrap" class="table-wrap overflow-y-auto flex-1 min-h-0">
+            <table class="sched-table text-[11px]">
+              <thead id="sched-thead"></thead>
+              <tbody id="sched-tbody"></tbody>
+            </table>
+          </div>
+          <div id="empty-state" class="hidden text-center py-8 px-4">
+            <p class="text-xs font-medium text-slate-500">표시할 공정 스케줄이 없습니다.</p>
+            <p class="text-[10px] text-slate-400 mt-0.5">상단 입력칸에서 투입 일정을 추가하거나 날짜/필터를 변경해 보세요.</p>
+          </div>
+        </section>
+      </div>
+    </div>
+
+    <!-- 선택 차수 하단 공정별 Lot ID · 특이사항 편집 패널 (리스트 아래 배치) -->
+    <section id="lot-inline-editor" class="no-print panel-card p-2.5 mt-2 space-y-2">
+      <div class="flex flex-wrap items-center justify-between gap-2 pb-1.5 border-b border-slate-200">
+        <div class="min-w-0">
+          <h2 id="inline-editor-title" class="text-xs font-bold truncate">차수별 공정 Lot ID · 특이사항</h2>
+          <p id="inline-editor-sub" class="text-[10px] text-slate-500 truncate">
+            표에서 차수를 선택하면 공정별 Lot ID와 특이사항을 바로 입력할 수 있습니다.
+          </p>
+        </div>
+        <div class="flex items-center gap-1 flex-shrink-0">
+          <button
+            id="inline-all-done-btn"
+            type="button"
+            class="chip-keep-emerald px-2 py-0.5 rounded text-[10px] font-semibold bg-emerald-50 border border-emerald-200 text-emerald-700 hover:bg-emerald-100 cursor-pointer disabled:opacity-40"
+          >
+            전체 완료
+          </button>
+          <button
+            id="inline-all-pending-btn"
+            type="button"
+            class="chip-keep-slate px-2 py-0.5 rounded text-[10px] font-semibold bg-slate-100 border border-slate-200 text-slate-700 hover:bg-slate-200 cursor-pointer disabled:opacity-40"
+          >
+            전체 대기
+          </button>
+          <button
+            id="inline-save-btn"
+            type="button"
+            class="px-2.5 py-0.5 rounded bg-slate-900 hover:bg-slate-800 text-white text-[10px] font-medium cursor-pointer disabled:opacity-40"
+          >
+            저장
+          </button>
+        </div>
+      </div>
+      <div id="inline-editor-body" class="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-3 gap-1.5 max-h-48 overflow-y-auto pr-0.5"></div>
+    </section>
+  </main>
+
+  <!-- 공정 관리 모달 (수정 / 추가 / 순서 이동 / 기본 초기화) -->
+  <div
+    id="process-modal"
+    class="hidden fixed inset-0 z-50 bg-slate-900/40 backdrop-blur-[1px] flex items-center justify-center p-3"
+  >
+    <div class="panel-card w-full max-w-md p-3.5 max-h-[85vh] flex flex-col">
+      <div class="flex items-center justify-between pb-2 border-b border-slate-200">
+        <div>
+          <h2 class="text-xs sm:text-sm font-bold">공정 관리 (수정 · 확장)</h2>
+          <p class="text-[10px] text-slate-500 mt-0.5">기본 베이스 공정을 수정하거나 새 공정을 추가·순서 변경할 수 있습니다.</p>
+        </div>
+        <button
+          id="close-process-btn"
+          type="button"
+          class="w-6 h-6 rounded hover:bg-slate-100 text-slate-500 cursor-pointer flex items-center justify-center text-xs"
+        >
+          ✕
+        </button>
+      </div>
+
+      <form id="add-process-form" class="flex gap-1.5 my-2.5">
+        <input
+          id="new-process-name"
+          type="text"
+          placeholder="새 공정명 입력 (예: VI, PKG)"
+          maxlength="20"
+          class="flex-1 px-2.5 py-1 rounded border border-slate-200 bg-white text-xs focus:outline-none focus:border-slate-400"
+        />
+        <button
+          type="submit"
+          class="px-3 py-1 rounded bg-slate-900 hover:bg-slate-800 text-white text-xs font-medium cursor-pointer whitespace-nowrap"
+        >
+          + 공정 추가
+        </button>
+      </form>
+
+      <ul id="process-list" class="space-y-1 overflow-y-auto pr-0.5 flex-1"></ul>
+
+      <div class="flex items-center justify-between pt-2.5 mt-2.5 border-t border-slate-200">
+        <button
+          id="reset-process-btn"
+          type="button"
+          class="chip-keep-rose text-[11px] font-medium px-2.5 py-1 rounded border border-rose-200 bg-rose-50 text-rose-700 hover:bg-rose-100 cursor-pointer"
+        >
+          기본 공정 초기화
+        </button>
+        <button
+          id="done-process-btn"
+          type="button"
+          class="px-3.5 py-1 rounded bg-slate-900 hover:bg-slate-800 text-white text-xs font-medium cursor-pointer"
+        >
+          완료
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <!-- 차수별 공정 상세 윈도우 (공정별 랏 ID · 특이사항 · 완료일 · 일괄 완료 관리) -->
+  <div
+    id="lot-detail-modal"
+    class="hidden fixed inset-0 z-50 bg-slate-900/40 backdrop-blur-[1px] flex items-center justify-center p-3"
+  >
+    <div class="panel-card w-full max-w-2xl p-3.5 max-h-[88vh] flex flex-col">
+      <div class="flex flex-wrap items-center justify-between gap-2 pb-2 border-b border-slate-200">
+        <div>
+          <h2 id="lot-detail-title" class="text-xs sm:text-sm font-bold">차수 공정 상세</h2>
+          <p id="lot-detail-sub" class="text-[10px] text-slate-500 mt-0.5"></p>
+        </div>
+        <div class="flex items-center gap-1">
+          <button
+            id="detail-all-done-btn"
+            type="button"
+            class="chip-keep-emerald px-2 py-0.5 rounded text-[10px] font-semibold bg-emerald-50 border border-emerald-200 text-emerald-700 hover:bg-emerald-100 cursor-pointer"
+          >
+            전체 완료
+          </button>
+          <button
+            id="detail-all-pending-btn"
+            type="button"
+            class="chip-keep-slate px-2 py-0.5 rounded text-[10px] font-semibold bg-slate-100 border border-slate-200 text-slate-700 hover:bg-slate-200 cursor-pointer"
+          >
+            전체 대기
+          </button>
+          <button
+            id="close-lot-detail-btn"
+            type="button"
+            class="w-6 h-6 rounded hover:bg-slate-100 text-slate-500 cursor-pointer flex items-center justify-center text-xs"
+          >
+            ✕
+          </button>
+        </div>
+      </div>
+
+      <div class="overflow-y-auto flex-1 my-2 border border-slate-200 rounded-lg">
+        <table class="w-full text-[11px] border-collapse">
+          <thead>
+            <tr class="bg-slate-50 border-b border-slate-200 text-slate-600">
+              <th class="py-1.5 px-2 text-center font-semibold">공정</th>
+              <th class="py-1.5 px-2 text-center font-semibold">상태</th>
+              <th class="py-1.5 px-2 text-center font-semibold">이전 일괄</th>
+              <th class="py-1.5 px-2 text-center font-semibold">일자</th>
+              <th class="py-1.5 px-2 text-center font-semibold">랏 ID</th>
+              <th class="py-1.5 px-2 text-center font-semibold">특이사항</th>
+            </tr>
+          </thead>
+          <tbody id="lot-detail-tbody"></tbody>
+        </table>
+      </div>
+
+      <div class="flex items-center justify-end gap-1.5 pt-2 border-t border-slate-200">
+        <button
+          id="save-lot-detail-btn"
+          type="button"
+          class="px-3 py-1 rounded bg-slate-900 hover:bg-slate-800 text-white text-[11px] font-medium cursor-pointer"
+        >
+          저장 후 닫기
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <!-- 하단 알림 토스트 -->
+  <div
+    id="toast"
+    class="hidden fixed bottom-4 left-1/2 -translate-x-1/2 z-50 px-3 py-1.5 rounded-full bg-slate-900 text-white text-[11px] font-medium shadow-lg pointer-events-none"
+  ></div>
+
+  <script>
+    (function () {
+      const STORAGE_KEY = 'dev_scheduler_data_v3';
+      const LEGACY_KEYS = ['dev_scheduler_data_v2', 'dev_scheduler_data_v1'];
+      const THEME_KEY = 'dev_scheduler_dark_v1';
+
+      // 기본 공정 베이스 (BL, SAW, FCM, UF, MK, LC, LSC, LC, STACK, SBA, ST)
+      const DEFAULT_PROCESS_NAMES = [
+        'BL', 'SAW', 'FCM', 'UF', 'MK', 'LC', 'LSC', 'LC', 'STACK', 'SBA', 'ST'
+      ];
+
+      // 상태: 대기 / 완료 2단계
+      const STATUS_ORDER = ['pending', 'done'];
+      const STATUS_META = {
+        pending: { label: '대기', cls: 'status-pending' },
+        done: { label: '완료', cls: 'status-done' }
+      };
+
+      // 대한민국 공식 공휴일 생성기 (2026 ~ 2045년 양력 + 설날/부처님오신날/추석 + 대체공휴일)
+      function buildKoreaHolidays(startYear, endYear) {
+        const map = {};
+        for (let y = startYear; y <= endYear; y++) {
+          map[`${y}-01-01`] = '신정';
+          map[`${y}-03-01`] = '삼일절';
+          map[`${y}-05-05`] = '어린이날';
+          map[`${y}-06-06`] = '현충일';
+          map[`${y}-08-15`] = '광복절';
+          map[`${y}-10-03`] = '개천절';
+          map[`${y}-10-09`] = '한글날';
+          map[`${y}-12-25`] = '크리스마스';
+
+          const subCandidates = [
+            { m: 3, d: 1, name: '삼일절' },
+            { m: 5, d: 5, name: '어린이날' },
+            { m: 8, d: 15, name: '광복절' },
+            { m: 10, d: 3, name: '개천절' },
+            { m: 10, d: 9, name: '한글날' },
+            { m: 12, d: 25, name: '크리스마스' }
+          ];
+          subCandidates.forEach(({ m, d, name }) => {
+            const dt = new Date(y, m - 1, d);
+            const dow = dt.getDay();
+            if (dow === 0 || dow === 6) {
+              const sub = new Date(y, m - 1, d + (dow === 0 ? 1 : 2));
+              const key = `${sub.getFullYear()}-${String(sub.getMonth() + 1).padStart(2, '0')}-${String(sub.getDate()).padStart(2, '0')}`;
+              if (!map[key]) map[key] = `대체공휴일(${name})`;
+            }
+          });
+        }
+
+        function addThreeDayLunar(year, month, mainDay, label) {
+          const dates = [-1, 0, 1].map((offset) => new Date(year, month - 1, mainDay + offset));
+          let hasSunday = false;
+          dates.forEach((dt, idx) => {
+            const k = `${dt.getFullYear()}-${String(dt.getMonth() + 1).padStart(2, '0')}-${String(dt.getDate()).padStart(2, '0')}`;
+            if (dt.getDay() === 0) hasSunday = true;
+            map[k] = idx === 1 ? label : `${label} 연휴`;
+          });
+          if (hasSunday) {
+            const after = new Date(year, month - 1, mainDay + 2);
+            const subKey = `${after.getFullYear()}-${String(after.getMonth() + 1).padStart(2, '0')}-${String(after.getDate()).padStart(2, '0')}`;
+            if (!map[subKey]) map[subKey] = `대체공휴일(${label})`;
+          }
+        }
+
+        function addBuddhaDay(year, month, day) {
+          const dt = new Date(year, month - 1, day);
+          const k = `${year}-${String(month).padStart(2, '0')}-${String(day).padStart(2, '0')}`;
+          map[k] = '부처님오신날';
+          const dow = dt.getDay();
+          if (dow === 0 || dow === 6) {
+            const sub = new Date(year, month - 1, day + (dow === 0 ? 1 : 2));
+            const subKey = `${sub.getFullYear()}-${String(sub.getMonth() + 1).padStart(2, '0')}-${String(sub.getDate()).padStart(2, '0')}`;
+            if (!map[subKey]) map[subKey] = '대체공휴일(부처님오신날)';
+          }
+        }
+
+        const lunarTable = [
+          [2026, 2, 17, 5, 24, 9, 25],
+          [2027, 2, 7, 5, 13, 9, 15],
+          [2028, 1, 27, 5, 2, 10, 3],
+          [2029, 2, 13, 5, 20, 9, 22],
+          [2030, 2, 3, 5, 9, 9, 12],
+          [2031, 1, 23, 5, 28, 10, 1],
+          [2032, 2, 11, 5, 16, 9, 19],
+          [2033, 1, 31, 5, 6, 9, 8],
+          [2034, 2, 19, 5, 25, 9, 27],
+          [2035, 2, 8, 5, 15, 9, 16],
+          [2036, 1, 28, 5, 3, 10, 4],
+          [2037, 2, 15, 5, 22, 9, 24],
+          [2038, 2, 4, 5, 11, 9, 13],
+          [2039, 1, 24, 4, 30, 10, 2],
+          [2040, 2, 12, 5, 18, 9, 21],
+          [2041, 2, 1, 5, 7, 9, 10],
+          [2042, 1, 22, 5, 26, 9, 28],
+          [2043, 2, 10, 5, 16, 9, 17],
+          [2044, 1, 30, 5, 5, 10, 5],
+          [2045, 2, 17, 5, 24, 9, 25]
+        ];
+
+        lunarTable.forEach(([yr, sm, sd, bm, bd, cm, cd]) => {
+          addThreeDayLunar(yr, sm, sd, '설날');
+          addBuddhaDay(yr, bm, bd);
+          addThreeDayLunar(yr, cm, cd, '추석');
+        });
+
+        map['2026-06-03'] = '제9회 지방선거';
+        return map;
+      }
+
+      const KOREA_HOLIDAYS = buildKoreaHolidays(2026, 2045);
+
+      function normalizeStatus(st) {
+        return st === 'done' ? 'done' : 'pending';
+      }
+
+      function getTodayKey() {
+        const d = new Date();
+        return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+      }
+
+      function genId(prefix) {
+        return `${prefix}_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 6)}`;
+      }
+
+      function makeDefaultProcesses() {
+        return DEFAULT_PROCESS_NAMES.map((name, idx) => ({
+          id: `p_${idx}_${name.toLowerCase()}`,
+          name
+        }));
+      }
+
+      function loadState() {
+        try {
+          let raw = localStorage.getItem(STORAGE_KEY);
+          if (!raw) {
+            for (const k of LEGACY_KEYS) {
+              raw = localStorage.getItem(k);
+              if (raw) break;
+            }
+          }
+          if (raw) {
+            const parsed = JSON.parse(raw);
+            if (parsed && Array.isArray(parsed.processes) && Array.isArray(parsed.lots)) {
+              return {
+                processes: parsed.processes,
+                lots: parsed.lots,
+                calEvents: Array.isArray(parsed.calEvents) ? parsed.calEvents : []
+              };
+            }
+          }
+        } catch (e) {
+          console.error('loadState error:', e);
+        }
+        return {
+          processes: makeDefaultProcesses(),
+          lots: [],
+          calEvents: []
+        };
+      }
+
+      function saveState() {
+        try {
+          localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
+        } catch (e) {
+          console.error('saveState error:', e);
+        }
+      }
+
+      let state = loadState();
+      if (!Array.isArray(state.calEvents)) state.calEvents = [];
+      // 구버전 데이터에 STACK 공정이 없을 경우 SBA 앞에 자동 보강
+      if (!state.processes.some((p) => p.name.toUpperCase() === 'STACK')) {
+        const sbaIdx = state.processes.findIndex((p) => p.name.toUpperCase() === 'SBA');
+        const stackItem = { id: 'p_stack_auto', name: 'STACK' };
+        if (sbaIdx >= 0) state.processes.splice(sbaIdx, 0, stackItem);
+        else state.processes.push(stackItem);
+        saveState();
+      }
+
+      // 리드타임(소요일) 계산: 투입일 ~ A/O 우선, 없으면 최근 완료 공정일 기준
+      function calcLeadTime(lot) {
+        if (!lot.date) return { text: '-', days: null, isAssyOut: false };
+        let endStr = lot.assyOut || '';
+        if (!endStr && lot.steps) {
+          let latest = '';
+          state.processes.forEach((p) => {
+            const st = lot.steps[p.id];
+            if (st && normalizeStatus(st.status) === 'done' && st.date) {
+              if (st.date > latest) latest = st.date;
+            }
+          });
+          endStr = latest;
+        }
+        if (!endStr) return { text: '-', days: null, isAssyOut: false };
+        const [sy, sm, sd] = lot.date.split('-').map(Number);
+        const [ey, em, ed] = endStr.split('-').map(Number);
+        if (!sy || !ey) return { text: '-', days: null, isAssyOut: false };
+        const diff = Math.round((new Date(ey, em - 1, ed) - new Date(sy, sm - 1, sd)) / 86400000);
+        return {
+          text: `${diff}일`,
+          days: diff,
+          isAssyOut: Boolean(lot.assyOut)
+        };
+      }
+
+      function isLotCompleted(lot) {
+        if (state.processes.length === 0) return false;
+        return state.processes.every((p) => normalizeStatus(lot.steps?.[p.id]?.status) === 'done');
+      }
+
+      let sortOrder = 'desc';
+      let searchQuery = '';
+      let lotStatusFilter = 'all';
+      let selectedCalDate = '';
+      let calViewDate = new Date();
+      calViewDate.setDate(1);
+      let resetConfirmArmed = false;
+      let toastTimer = null;
+      let activeDetailLotId = null;
+      let selectedLotId = '';
+
+      // DOM 참조
+      const calendarAside = document.querySelector('aside');
+      const rightPanel = document.getElementById('right-panel');
+      const tableScrollWrap = document.getElementById('table-scroll-wrap');
+      const theadEl = document.getElementById('sched-thead');
+      const tbodyEl = document.getElementById('sched-tbody');
+      const emptyStateEl = document.getElementById('empty-state');
+      const lotForm = document.getElementById('lot-form');
+      const inDate = document.getElementById('in-date');
+      const inProduct = document.getElementById('in-product');
+      const inRound = document.getElementById('in-round');
+      const inWf = document.getElementById('in-wf');
+      const inPcb = document.getElementById('in-pcb');
+      const inAssyIn = document.getElementById('in-assy-in');
+      const inAssyOut = document.getElementById('in-assy-out');
+      const inNote = document.getElementById('in-note');
+
+      const searchInput = document.getElementById('search-input');
+      const lotFilterBtns = document.querySelectorAll('[data-lot-filter]');
+      const dateSortSelect = document.getElementById('date-sort-select');
+
+      const statTotal = document.getElementById('stat-total');
+      const statPending = document.getElementById('stat-pending');
+      const statDone = document.getElementById('stat-done');
+      const bottleneckBar = document.getElementById('bottleneck-bar');
+
+      const darkModeBtn = document.getElementById('dark-mode-btn');
+      const printBtn = document.getElementById('print-btn');
+      const exportExcelBtn = document.getElementById('export-excel-btn');
+      const backupBtn = document.getElementById('backup-btn');
+      const restoreBtn = document.getElementById('restore-btn');
+      const restoreFileInput = document.getElementById('restore-file-input');
+      const toastEl = document.getElementById('toast');
+
+      // 미니 달력 DOM
+      const calYearSelect = document.getElementById('cal-year-select');
+      const calMonthSelect = document.getElementById('cal-month-select');
+      const calTodayBtn = document.getElementById('cal-today-btn');
+      const calPrevBtn = document.getElementById('cal-prev-btn');
+      const calNextBtn = document.getElementById('cal-next-btn');
+      const calGrid = document.getElementById('cal-grid');
+      const calFilterLabel = document.getElementById('cal-filter-label');
+      const calHolidayBadge = document.getElementById('cal-holiday-badge');
+      const calClearBtn = document.getElementById('cal-clear-btn');
+      const calEventDateChip = document.getElementById('cal-event-date-chip');
+      const calEventForm = document.getElementById('cal-event-form');
+      const calEventInput = document.getElementById('cal-event-input');
+      const calEventType = document.getElementById('cal-event-type');
+      const calEventList = document.getElementById('cal-event-list');
+
+      // 공정 관리 모달 DOM
+      const processModal = document.getElementById('process-modal');
+      const openProcessBtn = document.getElementById('open-process-btn');
+      const closeProcessBtn = document.getElementById('close-process-btn');
+      const doneProcessBtn = document.getElementById('done-process-btn');
+      const addProcessForm = document.getElementById('add-process-form');
+      const newProcessName = document.getElementById('new-process-name');
+      const processListEl = document.getElementById('process-list');
+      const resetProcessBtn = document.getElementById('reset-process-btn');
+
+      // 차수별 공정 상세 모달 DOM
+      const lotDetailModal = document.getElementById('lot-detail-modal');
+      const lotDetailTitle = document.getElementById('lot-detail-title');
+      const lotDetailSub = document.getElementById('lot-detail-sub');
+      const lotDetailTbody = document.getElementById('lot-detail-tbody');
+      const closeLotDetailBtn = document.getElementById('close-lot-detail-btn');
+      const saveLotDetailBtn = document.getElementById('save-lot-detail-btn');
+      const detailAllDoneBtn = document.getElementById('detail-all-done-btn');
+      const detailAllPendingBtn = document.getElementById('detail-all-pending-btn');
+
+      // 하단 인라인 공정별 Lot ID · 특이사항 에디터 DOM
+      const inlineEditorTitle = document.getElementById('inline-editor-title');
+      const inlineEditorSub = document.getElementById('inline-editor-sub');
+      const inlineEditorBody = document.getElementById('inline-editor-body');
+      const inlineAllDoneBtn = document.getElementById('inline-all-done-btn');
+      const inlineAllPendingBtn = document.getElementById('inline-all-pending-btn');
+      const inlineSaveBtn = document.getElementById('inline-save-btn');
+
+      // 왼쪽 달력 높이에 맞춰 오른쪽 패널(투입정보+표+하단편집기) 세로 길이 동기화 및 내부 스크롤/빈칸 여백 유지
+      function syncRightPanelHeight() {
+        if (!calendarAside || !rightPanel || !tableScrollWrap) return;
+        if (window.innerWidth >= 1024) {
+          const calHeight = calendarAside.offsetHeight;
+          rightPanel.style.height = `${calHeight}px`;
+          rightPanel.style.maxHeight = `${calHeight}px`;
+
+          // 표 외 영역(입력 폼, 검색/필터 바, gap, 카드 테두리)만 계산해 표 높이가 누적 감소하지 않도록 고정
+          const panelRect = rightPanel.getBoundingClientRect();
+          const wrapRect = tableScrollWrap.getBoundingClientRect();
+          const overhead = Math.max(0, wrapRect.top - panelRect.top);
+          const avail = Math.max(120, calHeight - overhead - 2);
+          tableScrollWrap.style.maxHeight = `${avail}px`;
+        } else {
+          rightPanel.style.height = '';
+          rightPanel.style.maxHeight = '';
+          tableScrollWrap.style.maxHeight = '260px';
+        }
+      }
+
+      if (typeof ResizeObserver !== 'undefined' && calendarAside) {
+        const calResizeObserver = new ResizeObserver(() => syncRightPanelHeight());
+        calResizeObserver.observe(calendarAside);
+      }
+      window.addEventListener('resize', syncRightPanelHeight);
+
+      // 선택된 차수의 공정별 Lot ID · 특이사항을 표 아래 패널에 렌더링
+      function renderInlineLotEditor() {
+        const lot = state.lots.find((l) => l.id === selectedLotId);
+        inlineEditorBody.innerHTML = '';
+
+        const hasLot = Boolean(lot);
+        inlineAllDoneBtn.disabled = !hasLot;
+        inlineAllPendingBtn.disabled = !hasLot;
+        inlineSaveBtn.disabled = !hasLot;
+
+        if (!lot) {
+          inlineEditorTitle.textContent = '차수별 공정 Lot ID · 특이사항';
+          inlineEditorSub.textContent = '표에서 차수를 선택하면 공정별 Lot ID와 특이사항을 바로 입력할 수 있습니다.';
+          const emptyCard = document.createElement('div');
+          emptyCard.className = 'col-span-full text-center py-4 text-[11px] text-slate-400 border border-dashed border-slate-200 rounded-md';
+          emptyCard.textContent = '선택된 차수가 없습니다.';
+          inlineEditorBody.appendChild(emptyCard);
+          syncRightPanelHeight();
+          return;
+        }
+
+        const prefix = lot.product ? `[${lot.product}] ` : '';
+        inlineEditorTitle.textContent = `${prefix}${lot.round || '미지정'} · 공정별 Lot ID & 특이사항`;
+        inlineEditorSub.textContent = `투입일 ${lot.date || '-'} · WF ${lot.wfId || '-'} · PCB ${lot.pcbId || '-'}`;
+
+        state.processes.forEach((p, idx) => {
+          if (!lot.steps) lot.steps = {};
+          if (!lot.steps[p.id]) lot.steps[p.id] = { status: 'pending', date: '', lotId: '', note: '' };
+          const step = lot.steps[p.id];
+          const curStatus = normalizeStatus(step.status);
+
+          const card = document.createElement('div');
+          card.className = 'p-1.5 rounded border border-slate-200 bg-slate-50/60 space-y-1';
+          card.dataset.procId = p.id;
+
+          const top = document.createElement('div');
+          top.className = 'flex items-center justify-between gap-1';
+
+          const nameSpan = document.createElement('span');
+          nameSpan.className = 'text-[10px] font-bold text-slate-700';
+          nameSpan.textContent = `${idx + 1}. ${p.name}`;
+
+          const rightCtrls = document.createElement('div');
+          rightCtrls.className = 'flex items-center gap-1';
+
+          const stSel = document.createElement('select');
+          stSel.className = 'inline-status px-1 py-0.5 rounded border border-slate-200 bg-white text-[9px] font-medium cursor-pointer';
+          stSel.innerHTML = '<option value="pending">대기</option><option value="done">완료</option>';
+          stSel.value = curStatus;
+
+          const dtInp = document.createElement('input');
+          dtInp.type = 'date';
+          dtInp.value = step.date || '';
+          dtInp.className = 'inline-date px-1 py-0.5 rounded border border-slate-200 bg-white text-[9px]';
+
+          stSel.addEventListener('change', () => {
+            if (stSel.value === 'done' && !dtInp.value) dtInp.value = getTodayKey();
+            else if (stSel.value === 'pending') dtInp.value = '';
+          });
+
+          rightCtrls.appendChild(stSel);
+          rightCtrls.appendChild(dtInp);
+          top.appendChild(nameSpan);
+          top.appendChild(rightCtrls);
+
+          const inputsRow = document.createElement('div');
+          inputsRow.className = 'grid grid-cols-2 gap-1';
+
+          const lotInp = document.createElement('input');
+          lotInp.type = 'text';
+          lotInp.value = step.lotId || '';
+          lotInp.placeholder = 'Lot ID 입력';
+          lotInp.className = 'inline-lotid px-1.5 py-0.5 rounded border border-slate-200 bg-white text-[10px] focus:outline-none focus:border-indigo-400';
+
+          const noteInp = document.createElement('input');
+          noteInp.type = 'text';
+          noteInp.value = step.note || '';
+          noteInp.placeholder = '특이사항 입력';
+          noteInp.className = 'inline-note px-1.5 py-0.5 rounded border border-slate-200 bg-white text-[10px] focus:outline-none focus:border-indigo-400';
+
+          inputsRow.appendChild(lotInp);
+          inputsRow.appendChild(noteInp);
+
+          card.appendChild(top);
+          card.appendChild(inputsRow);
+          inlineEditorBody.appendChild(card);
+        });
+
+        syncRightPanelHeight();
+      }
+
+      function saveInlineLotEditor() {
+        const lot = state.lots.find((l) => l.id === selectedLotId);
+        if (!lot) return;
+        if (!lot.steps) lot.steps = {};
+        inlineEditorBody.querySelectorAll('[data-proc-id]').forEach((card) => {
+          const pId = card.dataset.procId;
+          const status = normalizeStatus(card.querySelector('.inline-status').value);
+          const date = card.querySelector('.inline-date').value;
+          const lotId = card.querySelector('.inline-lotid').value.trim();
+          const note = card.querySelector('.inline-note').value.trim();
+          lot.steps[pId] = { status, date, lotId, note };
+        });
+        saveState();
+        renderTable();
+        showToast(`'${lot.round}' 차수의 공정별 Lot ID · 특이사항을 저장했습니다.`);
+      }
+
+      inlineAllDoneBtn.addEventListener('click', () => {
+        const today = getTodayKey();
+        inlineEditorBody.querySelectorAll('[data-proc-id]').forEach((card) => {
+          const sEl = card.querySelector('.inline-status');
+          const dEl = card.querySelector('.inline-date');
+          sEl.value = 'done';
+          if (!dEl.value) dEl.value = today;
+        });
+      });
+
+      inlineAllPendingBtn.addEventListener('click', () => {
+        inlineEditorBody.querySelectorAll('[data-proc-id]').forEach((card) => {
+          card.querySelector('.inline-status').value = 'pending';
+          card.querySelector('.inline-date').value = '';
+        });
+      });
+
+      inlineSaveBtn.addEventListener('click', saveInlineLotEditor);
+
+      // 미니 달력 렌더링 (공휴일 · 투입일 · A/I · A/O · 이벤트/이슈 연동)
+      function renderCalendar() {
+        const year = calViewDate.getFullYear();
+        const month = calViewDate.getMonth();
+        const monthPrefix = `${year}-${String(month + 1).padStart(2, '0')}`;
+        const activeEventDate = selectedCalDate || getTodayKey();
+
+        calYearSelect.value = String(Math.min(2045, Math.max(2026, year)));
+        calMonthSelect.value = String(month);
+        calFilterLabel.textContent = selectedCalDate ? `${selectedCalDate} 일정` : '전체 일정 보기';
+        calEventDateChip.textContent = activeEventDate;
+
+        const selHol = selectedCalDate ? KOREA_HOLIDAYS[selectedCalDate] : '';
+        if (selHol) {
+          calHolidayBadge.textContent = `🇰🇷 ${selHol}`;
+          calHolidayBadge.classList.remove('hidden');
+        } else {
+          calHolidayBadge.classList.add('hidden');
+        }
+
+        renderCalendarEventList(activeEventDate);
+
+        calGrid.innerHTML = '';
+        const firstDayOfWeek = new Date(year, month, 1).getDay();
+        const daysInMonth = new Date(year, month + 1, 0).getDate();
+
+        for (let i = 0; i < firstDayOfWeek; i++) {
+          calGrid.appendChild(document.createElement('div'));
+        }
+
+        const todayKey = getTodayKey();
+        for (let day = 1; day <= daysInMonth; day++) {
+          const key = `${monthPrefix}-${String(day).padStart(2, '0')}`;
+          const hasInput = state.lots.some((l) => l.date === key);
+          const dayCalEvents = state.calEvents.filter((ev) => ev.date === key);
+          const hasIssue = dayCalEvents.some((ev) => ev.type === 'issue');
+          const hasEvent = dayCalEvents.some((ev) => ev.type !== 'issue');
+          const holidayName = KOREA_HOLIDAYS[key];
+          const dow = (firstDayOfWeek + day - 1) % 7;
+
+          const btn = document.createElement('button');
+          btn.type = 'button';
+          let cls = 'cal-day h-7 flex flex-col items-center justify-center relative text-[10px] cursor-pointer';
+          if (dow === 0 || holidayName) cls += ' text-rose-500 sun font-semibold';
+          else if (dow === 6) cls += ' text-blue-500 sat';
+          if (key === todayKey) cls += ' today';
+          if (key === selectedCalDate) cls += ' selected';
+          btn.className = cls;
+          btn.textContent = String(day);
+
+          const tips = [];
+          if (holidayName) tips.push(`공휴일: ${holidayName}`);
+          dayCalEvents.forEach((ev) => tips.push(`${ev.type === 'issue' ? '이슈' : '이벤트'}: ${ev.title}`));
+          if (tips.length > 0) btn.title = tips.join('\n');
+
+          if (holidayName) {
+            const hDot = document.createElement('span');
+            hDot.className = 'w-1 h-1 rounded-full bg-rose-500 absolute top-0.5 right-0.5';
+            btn.appendChild(hDot);
+          }
+
+          if (hasInput || hasIssue || hasEvent) {
+            const dots = document.createElement('div');
+            dots.className = 'flex items-center gap-0.5 absolute bottom-0.5';
+            if (hasInput) {
+              const d1 = document.createElement('span');
+              d1.className = 'w-1 h-1 rounded-full bg-indigo-500';
+              dots.appendChild(d1);
+            }
+            if (hasIssue || hasEvent) {
+              const d3 = document.createElement('span');
+              d3.className = `w-1 h-1 rounded-full ${hasIssue ? 'bg-rose-500' : 'bg-amber-500'}`;
+              dots.appendChild(d3);
+            }
+            btn.appendChild(dots);
+          }
+
+          btn.addEventListener('click', () => {
+            if (selectedCalDate === key) {
+              selectedCalDate = '';
+            } else {
+              selectedCalDate = key;
+              inDate.value = key;
+            }
+            renderTable();
+          });
+
+          calGrid.appendChild(btn);
+        }
+      }
+
+      // 선택 날짜의 이벤트 · 이슈 목록 렌더링
+      function renderCalendarEventList(dateKey) {
+        calEventList.innerHTML = '';
+        const items = state.calEvents.filter((ev) => ev.date === dateKey);
+        if (items.length === 0) {
+          const li = document.createElement('li');
+          li.className = 'text-[9px] text-slate-400 py-0.5';
+          li.textContent = '등록된 이벤트·이슈가 없습니다.';
+          calEventList.appendChild(li);
+          return;
+        }
+        items.forEach((ev) => {
+          const isIssue = ev.type === 'issue';
+          const li = document.createElement('li');
+          li.className = `flex items-center justify-between gap-1 px-1.5 py-0.5 rounded border text-[9px] ${
+            isIssue
+              ? 'chip-keep-rose bg-rose-50 border-rose-200 text-rose-700'
+              : 'chip-keep-amber bg-amber-50 border-amber-200 text-amber-700'
+          }`;
+
+          const span = document.createElement('span');
+          span.className = 'truncate font-medium';
+          span.title = ev.title;
+          span.textContent = `${isIssue ? '[이슈]' : '[이벤트]'} ${ev.title}`;
+
+          const del = document.createElement('button');
+          del.type = 'button';
+          del.className = 'px-0.5 cursor-pointer hover:opacity-70 flex-shrink-0';
+          del.textContent = '✕';
+          del.title = '삭제';
+          del.addEventListener('click', () => {
+            state.calEvents = state.calEvents.filter((item) => item.id !== ev.id);
+            saveState();
+            renderCalendar();
+            showToast('일정을 삭제했습니다.');
+          });
+
+          li.appendChild(span);
+          li.appendChild(del);
+          calEventList.appendChild(li);
+        });
+      }
+
+      // 달력 이벤트 · 이슈 등록
+      calEventForm.addEventListener('submit', (e) => {
+        e.preventDefault();
+        const title = calEventInput.value.trim();
+        if (!title) {
+          showToast('이벤트 또는 이슈 내용을 입력해 주세요.');
+          calEventInput.focus();
+          return;
+        }
+        const targetDate = selectedCalDate || inDate.value || getTodayKey();
+        const type = calEventType.value === 'issue' ? 'issue' : 'event';
+        state.calEvents.push({
+          id: genId('ev'),
+          date: targetDate,
+          type,
+          title
+        });
+        saveState();
+        calEventInput.value = '';
+        renderCalendar();
+        showToast(type === 'issue' ? '이슈를 등록했습니다.' : '이벤트를 등록했습니다.');
+      });
+
+      function showToast(msg) {
+        if (toastTimer) clearTimeout(toastTimer);
+        toastEl.textContent = msg;
+        toastEl.classList.remove('hidden', 'toast-show');
+        void toastEl.offsetWidth;
+        toastEl.classList.add('toast-show');
+        toastTimer = setTimeout(() => {
+          toastEl.classList.add('hidden');
+          toastEl.classList.remove('toast-show');
+        }, 1800);
+      }
+
+      // 요약 통계 및 공정별 대기(병목) 현황 업데이트
+      function updateStats() {
+        const total = state.lots.length;
+        let pendingSteps = 0;
+        let doneLots = 0;
+        const procWaitCounts = {};
+        state.processes.forEach((p) => {
+          procWaitCounts[p.id] = 0;
+        });
+
+        state.lots.forEach((lot) => {
+          if (!lot.steps) lot.steps = {};
+          let allDone = state.processes.length > 0;
+          state.processes.forEach((p) => {
+            if (!lot.steps[p.id]) {
+              lot.steps[p.id] = { status: 'pending', date: '', lotId: '', note: '' };
+            }
+            const curStatus = normalizeStatus(lot.steps[p.id].status);
+            if (curStatus === 'done') {
+              lot.steps[p.id].status = 'done';
+            } else {
+              lot.steps[p.id].status = 'pending';
+              pendingSteps += 1;
+              procWaitCounts[p.id] = (procWaitCounts[p.id] || 0) + 1;
+              allDone = false;
+            }
+          });
+          if (allDone) doneLots += 1;
+        });
+
+        statTotal.textContent = String(total);
+        statPending.textContent = String(pendingSteps);
+        statDone.textContent = String(doneLots);
+
+        bottleneckBar.innerHTML = '';
+        state.processes.forEach((p, idx) => {
+          const cnt = procWaitCounts[p.id] || 0;
+          const chip = document.createElement('span');
+          chip.className = cnt > 0
+            ? 'chip-keep-amber px-1.5 py-0.5 rounded text-[9px] font-semibold bg-amber-50 border border-amber-200 text-amber-700'
+            : 'px-1.5 py-0.5 rounded text-[9px] status-pending';
+          chip.title = `${idx + 1}번째 공정(${p.name}) 진행 대기 차수: ${cnt}건`;
+          chip.textContent = `${p.name} ${cnt}`;
+          bottleneckBar.appendChild(chip);
+        });
+      }
+
+      // 미니 달력 연/월 드롭다운 초기화
+      function initCalendarSelectors() {
+        calYearSelect.innerHTML = '';
+        for (let y = 2026; y <= 2045; y++) {
+          const opt = document.createElement('option');
+          opt.value = String(y);
+          opt.textContent = `${y}년`;
+          calYearSelect.appendChild(opt);
+        }
+
+        calMonthSelect.innerHTML = '';
+        for (let m = 1; m <= 12; m++) {
+          const opt = document.createElement('option');
+          opt.value = String(m - 1);
+          opt.textContent = `${m}월`;
+          calMonthSelect.appendChild(opt);
+        }
+      }
+
+      // 차수 복사(복제) 기능 (제품명 포함)
+      function duplicateLot(lotId) {
+        const src = state.lots.find((l) => l.id === lotId);
+        if (!src) return;
+        const clonedSteps = {};
+        state.processes.forEach((p) => {
+          const orig = src.steps?.[p.id];
+          clonedSteps[p.id] = {
+            status: 'pending',
+            date: '',
+            lotId: orig?.lotId || '',
+            note: orig?.note || ''
+          };
+        });
+        const copyItem = {
+          id: genId('lot'),
+          date: src.date || getTodayKey(),
+          product: src.product || '',
+          round: `${src.round || '차수'}-복사`,
+          wfId: src.wfId || '',
+          pcbId: src.pcbId || '',
+          assyIn: src.assyIn || '',
+          assyOut: src.assyOut || '',
+          note: src.note || '',
+          steps: clonedSteps
+        };
+        const idx = state.lots.findIndex((l) => l.id === lotId);
+        state.lots.splice(idx + 1, 0, copyItem);
+        saveState();
+        renderTable();
+        showToast(`'${src.round}' 차수를 복제했습니다.`);
+      }
+
+      // 차수별 공정 상세 윈도우 열기
+      function openLotDetailModal(lotId) {
+        const lot = state.lots.find((l) => l.id === lotId);
+        if (!lot) return;
+        activeDetailLotId = lotId;
+
+        const titlePrefix = lot.product ? `[${lot.product}] ` : '';
+        lotDetailTitle.textContent = `${titlePrefix}${lot.round || '미지정'} 차수 · 공정 상세`;
+        const metaParts = [];
+        if (lot.date) metaParts.push(`투입일 ${lot.date}`);
+        if (lot.wfId) metaParts.push(`WF ${lot.wfId}`);
+        if (lot.pcbId) metaParts.push(`PCB ${lot.pcbId}`);
+        if (lot.assyIn) metaParts.push(`A/I ${lot.assyIn}`);
+        if (lot.assyOut) metaParts.push(`A/O ${lot.assyOut}`);
+        lotDetailSub.textContent = metaParts.join(' · ') || '공정별 랏 ID 및 특이사항을 입력하세요.';
+
+        lotDetailTbody.innerHTML = '';
+        state.processes.forEach((p, idx) => {
+          if (!lot.steps) lot.steps = {};
+          if (!lot.steps[p.id]) lot.steps[p.id] = { status: 'pending', date: '', lotId: '', note: '' };
+          const stepData = lot.steps[p.id];
+          const curStatus = normalizeStatus(stepData.status);
+
+          const tr = document.createElement('tr');
+          tr.className = 'border-b border-slate-100';
+          tr.dataset.procId = p.id;
+
+          const nameTd = document.createElement('td');
+          nameTd.className = 'py-1.5 px-2 text-center font-semibold';
+          nameTd.textContent = p.name;
+
+          const statusTd = document.createElement('td');
+          statusTd.className = 'py-1.5 px-2 text-center';
+          const statusSel = document.createElement('select');
+          statusSel.className = 'px-1.5 py-0.5 rounded border border-slate-200 bg-white text-[10px] font-medium cursor-pointer detail-status';
+          statusSel.innerHTML = `<option value="pending">대기</option><option value="done">완료</option>`;
+          statusSel.value = curStatus;
+          statusTd.appendChild(statusSel);
+
+          // 이전 공정 포함 일괄 완료 버튼
+          const batchTd = document.createElement('td');
+          batchTd.className = 'py-1.5 px-1.5 text-center';
+          const batchBtn = document.createElement('button');
+          batchBtn.type = 'button';
+          batchBtn.className = 'chip-keep-indigo px-1.5 py-0.5 rounded text-[9px] font-semibold bg-indigo-50 border border-indigo-200 text-indigo-700 hover:bg-indigo-100 cursor-pointer';
+          batchBtn.title = `1번 공정부터 ${p.name}까지 모두 완료 처리`;
+          batchBtn.textContent = '~완료';
+          batchBtn.addEventListener('click', () => {
+            const today = getTodayKey();
+            lotDetailTbody.querySelectorAll('tr').forEach((rowEl, rIdx) => {
+              if (rIdx <= idx) {
+                const sEl = rowEl.querySelector('.detail-status');
+                const dEl = rowEl.querySelector('.detail-date');
+                sEl.value = 'done';
+                if (!dEl.value) dEl.value = today;
+              }
+            });
+          });
+          batchTd.appendChild(batchBtn);
+
+          const dateTd = document.createElement('td');
+          dateTd.className = 'py-1.5 px-2 text-center';
+          const dateInp = document.createElement('input');
+          dateInp.type = 'date';
+          dateInp.value = stepData.date || '';
+          dateInp.className = 'px-1 py-0.5 rounded border border-slate-200 bg-white text-[10px] detail-date';
+          dateTd.appendChild(dateInp);
+
+          statusSel.addEventListener('change', () => {
+            if (statusSel.value === 'done' && !dateInp.value) {
+              dateInp.value = getTodayKey();
+            } else if (statusSel.value === 'pending') {
+              dateInp.value = '';
+            }
+          });
+
+          const lotIdTd = document.createElement('td');
+          lotIdTd.className = 'py-1.5 px-2 text-center';
+          const lotInp = document.createElement('input');
+          lotInp.type = 'text';
+          lotInp.value = stepData.lotId || '';
+          lotInp.placeholder = '입력';
+          lotInp.className = 'w-28 px-1.5 py-0.5 rounded border border-slate-200 bg-white text-[10px] text-center detail-lotid';
+          lotIdTd.appendChild(lotInp);
+
+          const noteTd = document.createElement('td');
+          noteTd.className = 'py-1.5 px-2 text-center';
+          const noteInp = document.createElement('input');
+          noteInp.type = 'text';
+          noteInp.value = stepData.note || '';
+          noteInp.placeholder = '특이사항 입력';
+          noteInp.className = 'w-40 px-1.5 py-0.5 rounded border border-slate-200 bg-white text-[10px] detail-note';
+          noteTd.appendChild(noteInp);
+
+          tr.appendChild(nameTd);
+          tr.appendChild(statusTd);
+          tr.appendChild(batchTd);
+          tr.appendChild(dateTd);
+          tr.appendChild(lotIdTd);
+          tr.appendChild(noteTd);
+          lotDetailTbody.appendChild(tr);
+        });
+
+        lotDetailModal.classList.remove('hidden');
+      }
+
+      function saveAndCloseLotDetail() {
+        const lot = state.lots.find((l) => l.id === activeDetailLotId);
+        if (lot) {
+          if (!lot.steps) lot.steps = {};
+          lotDetailTbody.querySelectorAll('tr').forEach((tr) => {
+            const pId = tr.dataset.procId;
+            const status = normalizeStatus(tr.querySelector('.detail-status').value);
+            const date = tr.querySelector('.detail-date').value;
+            const lotId = tr.querySelector('.detail-lotid').value.trim();
+            const note = tr.querySelector('.detail-note').value.trim();
+            lot.steps[pId] = { status, date, lotId, note };
+          });
+          saveState();
+          renderTable();
+          showToast('공정별 랏 ID · 특이사항을 저장했습니다.');
+        }
+        lotDetailModal.classList.add('hidden');
+        activeDetailLotId = null;
+      }
+
+      // 셀 클릭 시 인라인 수정
+      function makeInlineEditableCell(displayVal, rawVal, inputType, onSave, extraClass = '') {
+        const td = document.createElement('td');
+        td.className = `px-1.5 py-1 text-center cursor-pointer hover:bg-slate-100/70 transition-colors ${extraClass}`;
+        td.title = '클릭하여 수정';
+        td.textContent = displayVal;
+
+        td.addEventListener('click', () => {
+          if (td.querySelector('input')) return;
+          const editor = document.createElement('input');
+          editor.type = inputType;
+          editor.value = rawVal || '';
+          editor.placeholder = '입력';
+          editor.className = 'w-full min-w-[64px] px-1 py-0.5 text-[10px] text-center rounded border border-indigo-400 bg-white text-slate-900 focus:outline-none';
+          td.textContent = '';
+          td.appendChild(editor);
+          editor.focus();
+          if (inputType === 'text') editor.select();
+
+          let committed = false;
+          const commit = () => {
+            if (committed) return;
+            committed = true;
+            onSave(editor.value.trim());
+          };
+          editor.addEventListener('blur', commit);
+          editor.addEventListener('keydown', (ev) => {
+            if (ev.key === 'Enter') {
+              ev.preventDefault();
+              commit();
+            } else if (ev.key === 'Escape') {
+              committed = true;
+              renderTable();
+            }
+          });
+        });
+
+        return td;
+      }
+
+      // 메인 테이블 렌더링
+      function renderTable() {
+        updateStats();
+        renderCalendar();
+
+        // 헤더 구성 (전체 가운데 정렬, #1 제거, 맨 앞 투입 날짜 제외, 제품명 · A/I · A/O · 소요일 반영)
+        const trHead = document.createElement('tr');
+        const fixedHeaders = ['제품명', '차수', 'WF ID', 'PCB ID', 'A/I', 'A/O', '소요일', '진행률'];
+        fixedHeaders.forEach((label) => {
+          const th = document.createElement('th');
+          th.className = 'px-1.5 py-1.5 text-center font-semibold text-slate-600 text-[10px]';
+          th.textContent = label;
+          trHead.appendChild(th);
+        });
+
+        state.processes.forEach((p) => {
+          const th = document.createElement('th');
+          th.className = 'px-1 py-1.5 text-center font-semibold text-slate-700 text-[10px] min-w-[48px]';
+          th.textContent = p.name;
+          trHead.appendChild(th);
+        });
+
+        const noteTh = document.createElement('th');
+        noteTh.className = 'px-1.5 py-1.5 text-center font-semibold text-slate-600 text-[10px] min-w-[80px]';
+        noteTh.textContent = '비고';
+        trHead.appendChild(noteTh);
+
+        const actTh = document.createElement('th');
+        actTh.className = 'no-print px-1.5 py-1.5 text-center font-semibold text-slate-600 text-[10px]';
+        actTh.textContent = '관리';
+        trHead.appendChild(actTh);
+
+        theadEl.innerHTML = '';
+        theadEl.appendChild(trHead);
+
+        // 달력 선택일 + 진행상태 필터 + 통합 검색(제품명, 랏 ID, 특이사항 포함)
+        const q = searchQuery.trim().toLowerCase();
+        const filtered = state.lots.filter((lot) => {
+          if (
+            selectedCalDate &&
+            lot.date !== selectedCalDate &&
+            lot.assyIn !== selectedCalDate &&
+            lot.assyOut !== selectedCalDate
+          ) {
+            return false;
+          }
+
+          const completedFlag = isLotCompleted(lot);
+          if (lotStatusFilter === 'ing' && completedFlag) return false;
+          if (lotStatusFilter === 'done' && !completedFlag) return false;
+
+          if (!q) return true;
+          let stepTexts = '';
+          if (lot.steps) {
+            Object.values(lot.steps).forEach((s) => {
+              if (s) stepTexts += ` ${s.lotId || ''} ${s.note || ''}`;
+            });
+          }
+          const hay = `${lot.date || ''} ${lot.product || ''} ${lot.round || ''} ${lot.wfId || ''} ${lot.pcbId || ''} ${lot.assyIn || ''} ${lot.assyOut || ''} ${lot.note || ''} ${stepTexts}`.toLowerCase();
+          return hay.includes(q);
+        });
+
+        filtered.sort((a, b) => {
+          if (sortOrder === 'desc') return (b.date || '').localeCompare(a.date || '');
+          return (a.date || '').localeCompare(b.date || '');
+        });
+
+        tbodyEl.innerHTML = '';
+        if (filtered.length === 0) {
+          emptyStateEl.classList.remove('hidden');
+          renderInlineLotEditor();
+          return;
+        }
+        emptyStateEl.classList.add('hidden');
+
+        if (!selectedLotId || !filtered.some((l) => l.id === selectedLotId)) {
+          selectedLotId = filtered[0].id;
+        }
+
+        filtered.forEach((lot) => {
+          const tr = document.createElement('tr');
+          tr.className = `hover:bg-slate-50/70 transition-colors ${lot.id === selectedLotId ? 'lot-row-selected' : ''}`;
+          tr.addEventListener('click', (ev) => {
+            if (ev.target.closest('button, input, select')) return;
+            selectedLotId = lot.id;
+            renderTable();
+          });
+
+          // 제품명 (클릭하여 인라인 수정)
+          tr.appendChild(
+            makeInlineEditableCell(lot.product || '-', lot.product || '', 'text', (val) => {
+              lot.product = val;
+              saveState();
+              renderTable();
+            }, 'text-[10px] font-medium')
+          );
+
+          // 투입 차수 (클릭 시 인라인 수정 가능)
+          tr.appendChild(
+            makeInlineEditableCell(lot.round || '-', lot.round || '', 'text', (val) => {
+              if (!val) {
+                showToast('차수는 비워둘 수 없습니다.');
+                renderTable();
+                return;
+              }
+              lot.round = val;
+              saveState();
+              renderTable();
+              showToast('차수를 수정했습니다.');
+            }, 'font-semibold text-indigo-600 text-[10px]')
+          );
+
+          // WF ID
+          tr.appendChild(
+            makeInlineEditableCell(lot.wfId || '-', lot.wfId || '', 'text', (val) => {
+              lot.wfId = val;
+              saveState();
+              renderTable();
+            }, 'font-mono text-[10px]')
+          );
+
+          // PCB ID
+          tr.appendChild(
+            makeInlineEditableCell(lot.pcbId || '-', lot.pcbId || '', 'text', (val) => {
+              lot.pcbId = val;
+              saveState();
+              renderTable();
+            }, 'font-mono text-[10px]')
+          );
+
+          // A/I
+          tr.appendChild(
+            makeInlineEditableCell(lot.assyIn || '-', lot.assyIn || '', 'date', (val) => {
+              lot.assyIn = val;
+              saveState();
+              renderTable();
+            }, 'text-[10px] text-slate-600')
+          );
+
+          // A/O
+          tr.appendChild(
+            makeInlineEditableCell(lot.assyOut || '-', lot.assyOut || '', 'date', (val) => {
+              lot.assyOut = val;
+              saveState();
+              renderTable();
+            }, 'text-[10px] text-slate-600')
+          );
+
+          // 리드타임(소요일)
+          const ltInfo = calcLeadTime(lot);
+          const ltTd = document.createElement('td');
+          ltTd.className = 'px-1.5 py-1 text-center text-[10px] font-medium';
+          ltTd.title = ltInfo.isAssyOut ? '투입일 ~ A/O 기준 소요일' : '투입일 ~ 최근 완료 공정일 기준 소요일';
+          ltTd.innerHTML = ltInfo.days !== null
+            ? `<span class="${ltInfo.isAssyOut ? 'text-indigo-600 font-semibold' : 'text-slate-500'}">${ltInfo.text}</span>`
+            : `<span class="text-slate-400">-</span>`;
+          tr.appendChild(ltTd);
+
+          // 진행률
+          const totalProcs = state.processes.length;
+          const doneProcs = state.processes.filter((p) => normalizeStatus(lot.steps?.[p.id]?.status) === 'done').length;
+          const pct = totalProcs === 0 ? 0 : Math.round((doneProcs / totalProcs) * 100);
+          const pctTd = document.createElement('td');
+          pctTd.className = 'px-1.5 py-1 text-center';
+          pctTd.innerHTML = `<span class="text-[10px] font-semibold ${pct === 100 ? 'text-emerald-600' : 'text-slate-600'}">${pct}%</span><span class="text-[8px] text-slate-400 ml-0.5">(${doneProcs}/${totalProcs})</span>`;
+          tr.appendChild(pctTd);
+
+          // 각 공정 상태 셀 (대기 ↔ 완료 토글, Shift+클릭 시 앞 공정 일괄 완료)
+          state.processes.forEach((p, pIdx) => {
+            if (!lot.steps) lot.steps = {};
+            if (!lot.steps[p.id]) lot.steps[p.id] = { status: 'pending', date: '', lotId: '', note: '' };
+            const stepData = lot.steps[p.id];
+            const st = normalizeStatus(stepData.status);
+            stepData.status = st;
+            const meta = STATUS_META[st];
+            const hasMemo = Boolean(stepData.lotId || stepData.note);
+
+            const td = document.createElement('td');
+            td.className = 'p-0.5 text-center';
+
+            const btn = document.createElement('button');
+            btn.type = 'button';
+            btn.className = `relative w-full py-0.5 px-1 rounded text-[9px] leading-tight cursor-pointer transition-transform active:scale-95 ${meta.cls}`;
+            const tipParts = [`${p.name}: 클릭하여 상태 변경 (Shift+클릭: 이전 공정 일괄 완료)`];
+            if (stepData.lotId) tipParts.push(`랏 ID: ${stepData.lotId}`);
+            if (stepData.note) tipParts.push(`특이사항: ${stepData.note}`);
+            btn.title = tipParts.join('\n');
+            btn.innerHTML =
+              `<div>${meta.label}</div>` +
+              (stepData.date ? `<div class="text-[8px] opacity-75">${stepData.date.slice(5)}</div>` : '') +
+              (hasMemo ? `<span class="w-1.5 h-1.5 rounded-full bg-indigo-500 absolute top-0.5 right-0.5"></span>` : '');
+
+            btn.addEventListener('click', (ev) => {
+              const today = getTodayKey();
+              if (ev.shiftKey) {
+                for (let i = 0; i <= pIdx; i++) {
+                  const pr = state.processes[i];
+                  if (!lot.steps[pr.id]) {
+                    lot.steps[pr.id] = { status: 'done', date: today, lotId: '', note: '' };
+                  } else {
+                    lot.steps[pr.id].status = 'done';
+                    if (!lot.steps[pr.id].date) lot.steps[pr.id].date = today;
+                  }
+                }
+                saveState();
+                renderTable();
+                showToast(`${p.name}까지 일괄 완료 처리했습니다.`);
+                return;
+              }
+              const curIdx = STATUS_ORDER.indexOf(stepData.status);
+              const nextStatus = STATUS_ORDER[(curIdx + 1) % STATUS_ORDER.length];
+              stepData.status = nextStatus;
+              stepData.date = nextStatus === 'pending' ? '' : today;
+              saveState();
+              renderTable();
+            });
+
+            td.appendChild(btn);
+            tr.appendChild(td);
+          });
+
+          // 비고 (클릭하여 인라인 수정)
+          tr.appendChild(
+            makeInlineEditableCell(lot.note || '-', lot.note || '', 'text', (val) => {
+              lot.note = val;
+              saveState();
+              renderTable();
+            }, 'text-[10px] text-slate-600')
+          );
+
+          // 관리 (상세 윈도우 + 차수 복제 + 삭제)
+          const actTd = document.createElement('td');
+          actTd.className = 'no-print px-1 py-1 text-center';
+          const actWrap = document.createElement('div');
+          actWrap.className = 'inline-flex items-center gap-0.5';
+
+          const detailBtn = document.createElement('button');
+          detailBtn.type = 'button';
+          detailBtn.className = 'px-1 py-0.5 rounded text-[9px] font-medium text-indigo-600 hover:bg-indigo-50 cursor-pointer';
+          detailBtn.textContent = '상세';
+          detailBtn.title = '공정별 랏 ID 및 특이사항 입력';
+          detailBtn.addEventListener('click', () => openLotDetailModal(lot.id));
+
+          const copyBtn = document.createElement('button');
+          copyBtn.type = 'button';
+          copyBtn.className = 'px-1 py-0.5 rounded text-[10px] text-slate-500 hover:bg-slate-100 cursor-pointer';
+          copyBtn.textContent = '⧉';
+          copyBtn.title = '차수 복사(복제)';
+          copyBtn.addEventListener('click', () => duplicateLot(lot.id));
+
+          const delBtn = document.createElement('button');
+          delBtn.type = 'button';
+          delBtn.className = 'px-1 py-0.5 rounded text-[10px] text-rose-600 hover:bg-rose-50 cursor-pointer';
+          delBtn.textContent = '✕';
+          delBtn.title = '행 삭제';
+          delBtn.addEventListener('click', () => {
+            state.lots = state.lots.filter((l) => l.id !== lot.id);
+            saveState();
+            renderTable();
+            showToast('항목을 삭제했습니다.');
+          });
+
+          actWrap.appendChild(detailBtn);
+          actWrap.appendChild(copyBtn);
+          actWrap.appendChild(delBtn);
+          actTd.appendChild(actWrap);
+          tr.appendChild(actTd);
+
+          tbodyEl.appendChild(tr);
+        });
+
+        renderInlineLotEditor();
+      }
+
+      // 공정 관리 모달 리스트 렌더링
+      function renderProcessModalList() {
+        processListEl.innerHTML = '';
+        state.processes.forEach((proc, idx) => {
+          const li = document.createElement('li');
+          li.className = 'flex items-center gap-1.5 p-1 rounded border border-slate-200 bg-slate-50/60';
+
+          const numBadge = document.createElement('span');
+          numBadge.className = 'w-5 text-center text-[10px] font-semibold text-slate-400';
+          numBadge.textContent = String(idx + 1);
+
+          const nameInput = document.createElement('input');
+          nameInput.type = 'text';
+          nameInput.value = proc.name;
+          nameInput.maxLength = 20;
+          nameInput.className = 'flex-1 px-2 py-0.5 rounded border border-slate-200 bg-white text-xs font-medium focus:outline-none focus:border-slate-400';
+          nameInput.addEventListener('change', () => {
+            const next = nameInput.value.trim();
+            if (!next) {
+              nameInput.value = proc.name;
+              return;
+            }
+            proc.name = next;
+            saveState();
+            renderTable();
+          });
+
+          const upBtn = document.createElement('button');
+          upBtn.type = 'button';
+          upBtn.disabled = idx === 0;
+          upBtn.className = `w-6 h-6 rounded border border-slate-200 bg-white text-[10px] ${idx === 0 ? 'opacity-30 cursor-not-allowed' : 'hover:bg-slate-100 cursor-pointer'}`;
+          upBtn.textContent = '▲';
+          upBtn.addEventListener('click', () => {
+            if (idx === 0) return;
+            const tmp = state.processes[idx - 1];
+            state.processes[idx - 1] = state.processes[idx];
+            state.processes[idx] = tmp;
+            saveState();
+            renderProcessModalList();
+            renderTable();
+          });
+
+          const downBtn = document.createElement('button');
+          downBtn.type = 'button';
+          downBtn.disabled = idx === state.processes.length - 1;
+          downBtn.className = `w-6 h-6 rounded border border-slate-200 bg-white text-[10px] ${idx === state.processes.length - 1 ? 'opacity-30 cursor-not-allowed' : 'hover:bg-slate-100 cursor-pointer'}`;
+          downBtn.textContent = '▼';
+          downBtn.addEventListener('click', () => {
+            if (idx >= state.processes.length - 1) return;
+            const tmp = state.processes[idx + 1];
+            state.processes[idx + 1] = state.processes[idx];
+            state.processes[idx] = tmp;
+            saveState();
+            renderProcessModalList();
+            renderTable();
+          });
+
+          const delBtn = document.createElement('button');
+          delBtn.type = 'button';
+          delBtn.className = 'chip-keep-rose w-6 h-6 rounded border border-rose-200 bg-rose-50 text-rose-600 hover:bg-rose-100 text-[10px] cursor-pointer';
+          delBtn.textContent = '✕';
+          delBtn.addEventListener('click', () => {
+            if (state.processes.length <= 1) {
+              showToast('최소 1개의 공정은 유지해야 합니다.');
+              return;
+            }
+            state.processes.splice(idx, 1);
+            saveState();
+            renderProcessModalList();
+            renderTable();
+          });
+
+          li.appendChild(numBadge);
+          li.appendChild(nameInput);
+          li.appendChild(upBtn);
+          li.appendChild(downBtn);
+          li.appendChild(delBtn);
+          processListEl.appendChild(li);
+        });
+      }
+
+      // 신규 투입 폼 등록 이벤트
+      lotForm.addEventListener('submit', (e) => {
+        e.preventDefault();
+        const dateVal = selectedCalDate || getTodayKey();
+        const roundVal = inRound.value.trim();
+        if (!roundVal) {
+          showToast('투입 차수를 입력해 주세요.');
+          inRound.focus();
+          return;
+        }
+
+        const steps = {};
+        state.processes.forEach((p) => {
+          steps[p.id] = { status: 'pending', date: '', lotId: '', note: '' };
+        });
+
+        state.lots.unshift({
+          id: genId('lot'),
+          date: dateVal,
+          product: inProduct.value.trim(),
+          round: roundVal,
+          wfId: inWf.value.trim(),
+          pcbId: inPcb.value.trim(),
+          assyIn: inAssyIn.value,
+          assyOut: inAssyOut.value,
+          note: inNote.value.trim(),
+          steps
+        });
+        saveState();
+
+        const [yy, mm] = dateVal.split('-').map(Number);
+        if (yy && mm) {
+          calViewDate = new Date(yy, mm - 1, 1);
+        }
+
+        inProduct.value = '';
+        inRound.value = '';
+        inWf.value = '';
+        inPcb.value = '';
+        inAssyIn.value = '';
+        inAssyOut.value = '';
+        inNote.value = '';
+        renderTable();
+        showToast('새 투입 일정을 등록했습니다.');
+      });
+
+      // 미니 달력 이동 이벤트
+      calYearSelect.addEventListener('change', () => {
+        calViewDate.setFullYear(Number(calYearSelect.value));
+        renderCalendar();
+      });
+      calMonthSelect.addEventListener('change', () => {
+        calViewDate.setMonth(Number(calMonthSelect.value));
+        renderCalendar();
+      });
+      calPrevBtn.addEventListener('click', () => {
+        if (calViewDate.getFullYear() <= 2026 && calViewDate.getMonth() === 0) return;
+        calViewDate.setMonth(calViewDate.getMonth() - 1);
+        renderCalendar();
+      });
+      calNextBtn.addEventListener('click', () => {
+        if (calViewDate.getFullYear() >= 2045 && calViewDate.getMonth() === 11) return;
+        calViewDate.setMonth(calViewDate.getMonth() + 1);
+        renderCalendar();
+      });
+      calTodayBtn.addEventListener('click', () => {
+        const now = new Date();
+        calViewDate = new Date(now.getFullYear(), now.getMonth(), 1);
+        selectedCalDate = getTodayKey();
+        inDate.value = selectedCalDate;
+        renderTable();
+      });
+      calClearBtn.addEventListener('click', () => {
+        selectedCalDate = '';
+        renderTable();
+      });
+
+      // 검색 · 진행상태 필터 · 정렬 · 인쇄
+      searchInput.addEventListener('input', () => {
+        searchQuery = searchInput.value;
+        renderTable();
+      });
+      lotFilterBtns.forEach((btn) => {
+        btn.addEventListener('click', () => {
+          lotStatusFilter = btn.dataset.lotFilter;
+          lotFilterBtns.forEach((b) => b.classList.toggle('active', b === btn));
+          renderTable();
+        });
+      });
+      dateSortSelect.addEventListener('change', () => {
+        sortOrder = dateSortSelect.value;
+        renderTable();
+      });
+      printBtn.addEventListener('click', () => {
+        window.print();
+      });
+
+      // 공정 관리 모달 열기 / 닫기 / 추가 / 기본값 초기화
+      const closeModal = () => {
+        processModal.classList.add('hidden');
+        resetConfirmArmed = false;
+        resetProcessBtn.textContent = '기본 공정 초기화';
+      };
+      openProcessBtn.addEventListener('click', () => {
+        renderProcessModalList();
+        processModal.classList.remove('hidden');
+      });
+      closeProcessBtn.addEventListener('click', closeModal);
+      doneProcessBtn.addEventListener('click', closeModal);
+      processModal.addEventListener('click', (e) => {
+        if (e.target === processModal) closeModal();
+      });
+
+      addProcessForm.addEventListener('submit', (e) => {
+        e.preventDefault();
+        const name = newProcessName.value.trim();
+        if (!name) return;
+        const newProc = { id: genId('proc'), name };
+        state.processes.push(newProc);
+        state.lots.forEach((lot) => {
+          if (!lot.steps) lot.steps = {};
+          lot.steps[newProc.id] = { status: 'pending', date: '', lotId: '', note: '' };
+        });
+        newProcessName.value = '';
+        saveState();
+        renderProcessModalList();
+        renderTable();
+        showToast(`'${name}' 공정을 추가했습니다.`);
+      });
+
+      resetProcessBtn.addEventListener('click', () => {
+        if (!resetConfirmArmed) {
+          resetConfirmArmed = true;
+          resetProcessBtn.textContent = '한 번 더 누르면 초기화';
+          return;
+        }
+        state.processes = makeDefaultProcesses();
+        resetConfirmArmed = false;
+        resetProcessBtn.textContent = '기본 공정 초기화';
+        saveState();
+        renderProcessModalList();
+        renderTable();
+        showToast('기본 베이스 공정(BL ~ ST)으로 초기화했습니다.');
+      });
+
+      // 차수별 공정 상세 모달 이벤트
+      detailAllDoneBtn.addEventListener('click', () => {
+        const today = getTodayKey();
+        lotDetailTbody.querySelectorAll('tr').forEach((rowEl) => {
+          const sEl = rowEl.querySelector('.detail-status');
+          const dEl = rowEl.querySelector('.detail-date');
+          sEl.value = 'done';
+          if (!dEl.value) dEl.value = today;
+        });
+      });
+      detailAllPendingBtn.addEventListener('click', () => {
+        lotDetailTbody.querySelectorAll('tr').forEach((rowEl) => {
+          rowEl.querySelector('.detail-status').value = 'pending';
+          rowEl.querySelector('.detail-date').value = '';
+        });
+      });
+      closeLotDetailBtn.addEventListener('click', () => {
+        lotDetailModal.classList.add('hidden');
+        activeDetailLotId = null;
+      });
+      saveLotDetailBtn.addEventListener('click', saveAndCloseLotDetail);
+      lotDetailModal.addEventListener('click', (e) => {
+        if (e.target === lotDetailModal) {
+          lotDetailModal.classList.add('hidden');
+          activeDetailLotId = null;
+        }
+      });
+
+      // 엑셀 내보내기 (1시트: 공정 스케줄 + 2시트: 공정별 상세 [제품명 포함])
+      exportExcelBtn.addEventListener('click', () => {
+        const rows = state.lots.map((lot) => {
+          const lt = calcLeadTime(lot);
+          const row = {
+            '투입 날짜': lot.date || '',
+            '제품명': lot.product || '',
+            '투입 차수': lot.round || '',
+            'WF ID': lot.wfId || '',
+            'PCB ID': lot.pcbId || '',
+            'A/I': lot.assyIn || '',
+            'A/O': lot.assyOut || '',
+            '소요일': lt.text
+          };
+          state.processes.forEach((p, idx) => {
+            const st = normalizeStatus(lot.steps?.[p.id]?.status);
+            const dt = lot.steps?.[p.id]?.date || '';
+            const label = STATUS_META[st]?.label || '대기';
+            const colKey = Object.prototype.hasOwnProperty.call(row, p.name) ? `${p.name}(${idx + 1})` : p.name;
+            row[colKey] = dt ? `${label}(${dt.slice(5)})` : label;
+          });
+          row['비고'] = lot.note || '';
+          return row;
+        });
+
+        const detailRows = [];
+        state.lots.forEach((lot) => {
+          state.processes.forEach((p) => {
+            const step = lot.steps?.[p.id] || {};
+            const st = normalizeStatus(step.status);
+            detailRows.push({
+              '투입 날짜': lot.date || '',
+              '제품명': lot.product || '',
+              '투입 차수': lot.round || '',
+              'WF ID': lot.wfId || '',
+              'PCB ID': lot.pcbId || '',
+              'A/I': lot.assyIn || '',
+              'A/O': lot.assyOut || '',
+              '공정': p.name,
+              '상태': STATUS_META[st]?.label || '대기',
+              '완료 일자': step.date || '',
+              '랏 ID': step.lotId || '',
+              '특이사항': step.note || ''
+            });
+          });
+        });
+
+        if (typeof XLSX !== 'undefined') {
+          const wb = XLSX.utils.book_new();
+          const wsMain = XLSX.utils.json_to_sheet(
+            rows.length ? rows : [{ '안내': '등록된 스케줄이 없습니다.' }]
+          );
+          const wsDetail = XLSX.utils.json_to_sheet(
+            detailRows.length ? detailRows : [{ '안내': '등록된 공정 상세 데이터가 없습니다.' }]
+          );
+          XLSX.utils.book_append_sheet(wb, wsMain, '공정 스케줄');
+          XLSX.utils.book_append_sheet(wb, wsDetail, '공정별 상세');
+          XLSX.writeFile(wb, `dev_schedule_${getTodayKey()}.xlsx`);
+          showToast('엑셀 파일(스케줄 + 공정별 상세 시트)을 저장했습니다.');
+          return;
+        }
+
+        const headers = rows.length ? Object.keys(rows[0]) : ['안내'];
+        const esc = (v) => `"${String(v ?? '').replace(/"/g, '""')}"`;
+        const csvLines = [
+          headers.map(esc).join(','),
+          ...rows.map((r) => headers.map((h) => esc(r[h])).join(','))
+        ];
+        const blob = new Blob(['\uFEFF' + csvLines.join('\r\n')], { type: 'text/csv;charset=utf-8;' });
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement('a');
+        a.href = url;
+        a.download = `dev_schedule_${getTodayKey()}.csv`;
+        document.body.appendChild(a);
+        a.click();
+        a.remove();
+        URL.revokeObjectURL(url);
+        showToast('CSV 파일을 저장했습니다.');
+      });
+
+      // JSON 백업 및 불러오기
+      backupBtn.addEventListener('click', () => {
+        const payload = {
+          app: 'dev_scheduler',
+          version: 4,
+          exportedAt: new Date().toISOString(),
+          state
+        };
+        const blob = new Blob([JSON.stringify(payload, null, 2)], {
+          type: 'application/json;charset=utf-8'
+        });
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement('a');
+        a.href = url;
+        a.download = `dev_schedule_backup_${getTodayKey()}.json`;
+        document.body.appendChild(a);
+        a.click();
+        a.remove();
+        URL.revokeObjectURL(url);
+        showToast('백업 파일을 저장했습니다.');
+      });
+
+      restoreBtn.addEventListener('click', () => restoreFileInput.click());
+      restoreFileInput.addEventListener('change', (e) => {
+        const file = e.target.files && e.target.files[0];
+        if (!file) return;
+        const reader = new FileReader();
+        reader.onload = (ev) => {
+          try {
+            const parsed = JSON.parse(String(ev.target.result || ''));
+            const data = parsed.state || parsed;
+            if (!data || !Array.isArray(data.processes) || !Array.isArray(data.lots)) {
+              showToast('유효한 백업 파일이 아닙니다.');
+              return;
+            }
+            state = {
+              processes: data.processes,
+              lots: data.lots,
+              calEvents: Array.isArray(data.calEvents) ? data.calEvents : []
+            };
+            saveState();
+            renderTable();
+            showToast('백업 데이터를 불러왔습니다.');
+          } catch (err) {
+            console.error('restore error:', err);
+            showToast('파일을 읽는 중 오류가 발생했습니다.');
+          } finally {
+            restoreFileInput.value = '';
+          }
+        };
+        reader.readAsText(file, 'utf-8');
+      });
+
+      // 초기 실행
+      initCalendarSelectors();
+      renderTable();
+    })();
+  </script>
+</body>
+</html>
